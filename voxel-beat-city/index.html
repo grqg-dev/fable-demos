@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KODO-CITY 鼓動都市 — Audio-Reactive Voxel Megastructure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --mag:#ff2d78; --cyn:#00e5ff; --amb:#ffc44d; --vio:#8b5bff; --acid:#b8ff2e;
+    --bg:#04050c; --panel:rgba(7,11,22,.86); --line:#1c2742; --line2:#2a3a63;
+    --txt:#cdd9ff; --dim:#5d6b94;
+    --cell:clamp(15px,1.35vw,21px);
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; overflow:hidden; background:var(--bg);}
+  body{font-family:'Share Tech Mono',monospace; color:var(--txt); -webkit-font-smoothing:antialiased;}
+  canvas#gl{position:fixed; inset:0; display:block; cursor:crosshair;}
+
+  /* ---------- atmosphere overlays ---------- */
+  #scanlines{position:fixed; inset:0; pointer-events:none; z-index:30; opacity:.5;
+    background:repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px);
+    mix-blend-mode:overlay;}
+  #vignette{position:fixed; inset:0; pointer-events:none; z-index:29;
+    background:radial-gradient(ellipse 90% 80% at 50% 42%, transparent 55%, rgba(2,3,8,.55) 100%);}
+  #beatflash{position:fixed; inset:0; pointer-events:none; z-index:28; opacity:0;
+    background:radial-gradient(ellipse 70% 60% at 50% 60%, rgba(255,45,120,.14), transparent 70%);}
+
+  /* ---------- HUD scaffolding ---------- */
+  #hud{position:fixed; inset:0; z-index:40; pointer-events:none;
+    display:flex; flex-direction:column; justify-content:space-between;}
+  .clickable{pointer-events:auto;}
+  .panel{background:var(--panel); border:1px solid var(--line);
+    backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);}
+
+  /* corner brackets */
+  .brkt{position:relative;}
+  .brkt::before,.brkt::after{content:''; position:absolute; width:14px; height:14px; pointer-events:none;}
+  .brkt::before{top:-1px; left:-1px; border-top:2px solid var(--cyn); border-left:2px solid var(--cyn);}
+  .brkt::after{bottom:-1px; right:-1px; border-bottom:2px solid var(--mag); border-right:2px solid var(--mag);}
+
+  /* ---------- title block ---------- */
+  #titleblock{margin:18px 0 0 18px; padding:14px 18px 12px; max-width:340px;}
+  #titleblock h1{font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:26px;
+    letter-spacing:.06em; color:#fff; position:relative; line-height:1;}
+  #titleblock h1 .jp{color:var(--mag); font-size:13px; letter-spacing:.4em; display:block; margin-top:5px;}
+  .glitch{position:relative; display:inline-block;}
+  .glitch::before,.glitch::after{content:attr(data-t); position:absolute; left:0; top:0; width:100%;
+    overflow:hidden; clip-path:inset(0 0 100% 0); opacity:0;}
+  .glitch::before{color:var(--cyn); z-index:-1;}
+  .glitch::after{color:var(--mag); z-index:-2;}
+  @keyframes gl1{0%,92%,100%{clip-path:inset(0 0 100% 0); opacity:0; transform:none;}
+    93%{clip-path:inset(15% 0 60% 0); opacity:.9; transform:translate(-3px,1px);}
+    95%{clip-path:inset(60% 0 8% 0); opacity:.9; transform:translate(3px,-1px);}
+    97%{clip-path:inset(30% 0 45% 0); opacity:.9; transform:translate(-2px,0);}}
+  @keyframes gl2{0%,92%,100%{clip-path:inset(0 0 100% 0); opacity:0; transform:none;}
+    94%{clip-path:inset(50% 0 20% 0); opacity:.9; transform:translate(3px,1px);}
+    96%{clip-path:inset(8% 0 75% 0); opacity:.9; transform:translate(-3px,-1px);}}
+  .glitch::before{animation:gl1 5.2s infinite;}
+  .glitch::after{animation:gl2 5.2s infinite;}
+  #titleblock .sub{font-size:10px; color:var(--dim); letter-spacing:.18em; margin-top:8px;}
+  #bootlog{margin-top:10px; font-size:10px; line-height:1.7; color:#3fae6b; min-height:72px; white-space:pre;}
+  #keys{margin-top:8px; padding-top:8px; border-top:1px dashed var(--line2); font-size:9.5px; color:var(--dim); letter-spacing:.08em;}
+  #keys b{color:var(--cyn); font-weight:normal;}
+
+  /* ---------- stats top-right ---------- */
+  #stats{margin:18px 18px 0 0; padding:12px 16px; min-width:200px; align-self:flex-end; font-size:10.5px;}
+  #stats .row{display:flex; justify-content:space-between; gap:18px; line-height:1.9; letter-spacing:.08em;}
+  #stats .row b{color:#fff; font-weight:normal;}
+  #stats .row .ok{color:var(--acid);}
+  #bpmBig{font-family:'Chakra Petch',sans-serif; font-size:30px; font-weight:700; color:var(--cyn);
+    text-align:right; line-height:1; margin-bottom:6px; text-shadow:0 0 12px rgba(0,229,255,.55);}
+  #bpmBig small{font-size:10px; color:var(--dim); letter-spacing:.2em; font-family:'Share Tech Mono',monospace;}
+  .meters{display:flex; gap:7px; margin-top:9px; height:42px; align-items:flex-end;}
+  .meter{flex:1; background:rgba(255,255,255,.05); position:relative; height:100%; border:1px solid var(--line);}
+  .meter i{position:absolute; bottom:0; left:0; right:0; height:5%;}
+  .meter span{position:absolute; bottom:-15px; left:0; right:0; text-align:center; font-size:8.5px; color:var(--dim); letter-spacing:.12em;}
+  #mLow i{background:linear-gradient(180deg,var(--mag),#7a1038);}
+  #mMid i{background:linear-gradient(180deg,var(--cyn),#085a66);}
+  #mHi i{background:linear-gradient(180deg,var(--amb),#7a5a14);}
+  .meters{margin-bottom:14px;}
+
+  /* ---------- legend ---------- */
+  #legend{position:fixed; left:18px; top:50%; transform:translateY(-58%); z-index:40;
+    font-size:9.5px; letter-spacing:.1em; color:var(--dim); pointer-events:none; line-height:2.1;}
+  #legend .lg{display:flex; align-items:center; gap:8px; white-space:nowrap;}
+  #legend i{width:8px; height:8px; background:var(--c); box-shadow:0 0 8px var(--c); flex:none;
+    transform:rotate(45deg);}
+  #legend .hd{color:var(--txt); margin-bottom:4px; letter-spacing:.25em; font-size:9px;}
+
+  /* ---------- sequencer deck ---------- */
+  #deck{margin:0 auto 16px; padding:12px 16px 13px; max-width:calc(100vw - 24px);}
+  #deckwrap{display:flex; justify-content:center;}
+  .deck-grid{display:flex; gap:18px; align-items:stretch;}
+  .vdiv{width:1px; background:var(--line); margin:2px 0;}
+
+  /* transport */
+  .transport{display:flex; flex-direction:column; gap:8px; justify-content:center; min-width:148px;}
+  #playBtn{width:100%; height:44px; font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:15px;
+    letter-spacing:.2em; color:var(--mag); background:rgba(255,45,120,.07); border:1px solid var(--mag);
+    cursor:pointer; transition:all .15s;
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);}
+  #playBtn:hover{background:rgba(255,45,120,.22); box-shadow:0 0 18px rgba(255,45,120,.35);}
+  #playBtn.playing{color:#fff; background:var(--mag); box-shadow:0 0 22px rgba(255,45,120,.6);}
+  .knob{display:flex; flex-direction:column; gap:3px;}
+  .knob label{display:flex; justify-content:space-between; font-size:9.5px; color:var(--dim); letter-spacing:.14em;}
+  .knob label b{color:var(--cyn); font-weight:normal;}
+  input[type=range]{-webkit-appearance:none; appearance:none; width:100%; height:14px; background:transparent; cursor:pointer;}
+  input[type=range]::-webkit-slider-runnable-track{height:2px; background:linear-gradient(90deg,var(--line2),var(--cyn));}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:11px; height:11px; margin-top:-4.5px;
+    background:var(--cyn); transform:rotate(45deg); box-shadow:0 0 8px rgba(0,229,255,.7);}
+  input[type=range]::-moz-range-track{height:2px; background:var(--line2);}
+  input[type=range]::-moz-range-thumb{width:11px; height:11px; border:none; border-radius:0;
+    background:var(--cyn); transform:rotate(45deg); box-shadow:0 0 8px rgba(0,229,255,.7);}
+
+  /* sequencer grid */
+  .seq{display:flex; flex-direction:column; gap:4px; justify-content:center;}
+  .srow{display:flex; align-items:center; gap:3px;}
+  .srow .lbl{width:88px; flex:none; display:flex; align-items:center; gap:7px; font-size:10px;
+    letter-spacing:.1em; color:var(--txt); cursor:pointer; user-select:none; padding:2px 0;}
+  .srow .lbl i{width:7px; height:7px; flex:none; background:var(--tc); box-shadow:0 0 7px var(--tc);
+    transition:all .1s; transform:rotate(45deg);}
+  .srow.muted .lbl{color:var(--dim); text-decoration:line-through;}
+  .srow.muted .lbl i{background:#222b44; box-shadow:none;}
+  .srow .lbl.hit i{transform:rotate(45deg) scale(1.7);}
+  .st{width:var(--cell); height:var(--cell); flex:none; border:1px solid var(--line2);
+    background:rgba(255,255,255,.025); cursor:pointer; padding:0; transition:background .08s, box-shadow .12s;}
+  .st:hover{border-color:var(--tc);}
+  .st.on{background:var(--tc); border-color:var(--tc); box-shadow:0 0 9px color-mix(in srgb, var(--tc) 75%, transparent);}
+  .srow.muted .st.on{background:color-mix(in srgb, var(--tc) 28%, #0a0f1e); box-shadow:none;}
+  .st.ph{filter:brightness(2.1); border-color:#fff;}
+  .st.g{margin-left:8px;}
+  .mrow{display:flex; gap:3px; align-items:center; margin-bottom:1px;}
+  .mrow .lbl{width:88px; flex:none;}
+  .mk{width:var(--cell); height:4px; flex:none; background:var(--line);}
+  .mk.q{background:var(--line2);}
+  .mk.ph{background:var(--cyn); box-shadow:0 0 8px var(--cyn);}
+  .mk.g{margin-left:8px;}
+
+  /* side controls */
+  .side{display:flex; flex-direction:column; gap:8px; justify-content:center; min-width:172px;}
+  .chips{display:flex; flex-wrap:wrap; gap:5px;}
+  .chip{font-family:'Share Tech Mono',monospace; font-size:9.5px; letter-spacing:.1em; padding:5px 8px;
+    color:var(--txt); background:rgba(255,255,255,.04); border:1px solid var(--line2); cursor:pointer; transition:all .12s;}
+  .chip:hover{border-color:var(--cyn); color:var(--cyn);}
+  .chip.sel{background:rgba(0,229,255,.14); border-color:var(--cyn); color:var(--cyn);}
+  .chip.warn{border-color:#5d3a1a; color:var(--amb);}
+  .chip.warn:hover{border-color:var(--amb);}
+  .toggles{display:flex; gap:5px;}
+  .tog{flex:1; font-family:'Share Tech Mono',monospace; font-size:9px; letter-spacing:.08em; padding:5px 2px;
+    color:var(--dim); background:rgba(255,255,255,.03); border:1px solid var(--line2); cursor:pointer; transition:all .12s;}
+  .tog.on{color:var(--acid); border-color:#42531c; background:rgba(184,255,46,.06);}
+  .tog.on::before{content:'● '; font-size:7px;}
+  .tog::before{content:'○ '; font-size:7px;}
+
+  /* ---------- boot overlay ---------- */
+  #boot{position:fixed; inset:0; z-index:100; background:radial-gradient(ellipse 80% 70% at 50% 45%, #0a1024 0%, #04050c 70%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px;
+    transition:opacity .9s ease, visibility .9s;}
+  #boot.gone{opacity:0; visibility:hidden;}
+  #boot .biglogo{font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:clamp(40px,8vw,84px);
+    letter-spacing:.08em; color:#fff; line-height:1; text-align:center;}
+  #boot .biglogo .jp{display:block; font-size:clamp(14px,2.2vw,22px); letter-spacing:.85em; color:var(--mag);
+    margin-top:14px; padding-left:.85em;}
+  #boot .tag{font-size:clamp(10px,1.4vw,13px); color:var(--dim); letter-spacing:.3em; text-align:center;}
+  #initBtn{margin-top:14px; font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:16px; letter-spacing:.25em;
+    padding:16px 42px; color:var(--cyn); background:rgba(0,229,255,.06); border:1px solid var(--cyn); cursor:pointer;
+    clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);
+    transition:all .2s; animation:btnpulse 2.2s infinite;}
+  #initBtn:hover{background:rgba(0,229,255,.25); color:#fff; box-shadow:0 0 34px rgba(0,229,255,.5);}
+  @keyframes btnpulse{0%,100%{box-shadow:0 0 10px rgba(0,229,255,.25);}50%{box-shadow:0 0 28px rgba(0,229,255,.55);}}
+  #boot .fine{font-size:10px; color:#39425e; letter-spacing:.2em;}
+  #boot .grid-deco{position:absolute; inset:0; pointer-events:none; opacity:.25;
+    background-image:linear-gradient(rgba(0,229,255,.12) 1px, transparent 1px),
+                     linear-gradient(90deg, rgba(0,229,255,.12) 1px, transparent 1px);
+    background-size:54px 54px;
+    mask-image:radial-gradient(ellipse 70% 60% at 50% 50%, black 0%, transparent 75%);
+    -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 50%, black 0%, transparent 75%);}
+
+  @media (max-width:1180px){
+    .deck-grid{flex-direction:column; gap:10px;}
+    .vdiv{display:none;}
+    .transport{flex-direction:row; align-items:center;}
+    .transport .knob{flex:1;}
+    #playBtn{width:120px;}
+    .side{flex-direction:row; align-items:center;}
+    .side .knob{flex:1;}
+    #legend{display:none;}
+    #titleblock{max-width:260px;}
+    #bootlog{display:none;}
+  }
+  @media (max-width:760px){
+    #stats{display:none;}
+    .srow .lbl{width:54px; font-size:8.5px;}
+    .mrow .lbl{width:54px;}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+<div id="beatflash"></div>
+<div id="vignette"></div>
+<div id="scanlines"></div>
+
+<div id="hud">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+    <div id="titleblock" class="panel brkt">
+      <h1><span class="glitch" data-t="KODO-CITY">KODO-CITY</span><span class="jp">鼓動都市</span></h1>
+      <div class="sub">AUDIO-REACTIVE VOXEL MEGASTRUCTURE · SECTOR-7</div>
+      <div id="bootlog"></div>
+      <div id="keys"><b>[SPACE]</b> play · <b>[R]</b> randomize · <b>[1-3]</b> presets · <b>drag</b> orbit · <b>scroll</b> zoom</div>
+    </div>
+    <div id="stats" class="panel brkt">
+      <div id="bpmBig">124<small> BPM</small></div>
+      <div class="meters">
+        <div class="meter" id="mLow"><i></i><span>LOW</span></div>
+        <div class="meter" id="mMid"><i></i><span>MID</span></div>
+        <div class="meter" id="mHi"><i></i><span>HI</span></div>
+      </div>
+      <div class="row"><span>FPS</span><b id="stFps">--</b></div>
+      <div class="row"><span>VOXELS</span><b id="stVox">--</b></div>
+      <div class="row"><span>TRAFFIC</span><b id="stTrf">--</b></div>
+      <div class="row"><span>GRID</span><b class="ok">SYNCED</b></div>
+    </div>
+  </div>
+
+  <div id="legend">
+    <div class="hd">SIGNAL → CITY</div>
+    <div class="lg" style="--c:var(--mag)"><i></i>KICK — core surge · shockwave</div>
+    <div class="lg" style="--c:var(--cyn)"><i></i>SNARE — billboard glitch · sky ring</div>
+    <div class="lg" style="--c:var(--amb)"><i></i>HAT — window flicker</div>
+    <div class="lg" style="--c:var(--vio)"><i></i>BASS — street current · traffic</div>
+    <div class="lg" style="--c:var(--acid)"><i></i>ARP — rooftop beacons</div>
+  </div>
+
+  <div id="deckwrap">
+    <div id="deck" class="panel brkt clickable">
+      <div class="deck-grid">
+        <div class="transport">
+          <button id="playBtn">▶ RUN</button>
+          <div class="knob"><label>TEMPO <b id="bpmVal">124</b></label><input id="bpm" type="range" min="80" max="170" value="124"></div>
+          <div class="knob"><label>SWING <b id="swVal">8%</b></label><input id="swing" type="range" min="0" max="60" value="8"></div>
+          <div class="knob"><label>VOLUME <b id="volVal">80</b></label><input id="vol" type="range" min="0" max="100" value="80"></div>
+        </div>
+        <div class="vdiv"></div>
+        <div class="seq" id="seq"></div>
+        <div class="vdiv"></div>
+        <div class="side">
+          <div class="chips">
+            <button class="chip sel" data-preset="0">NIGHT DRIVE</button>
+            <button class="chip" data-preset="1">ACID RAIN</button>
+            <button class="chip" data-preset="2">GHOST PROTO</button>
+            <button class="chip warn" id="rndBtn">RND ⚄</button>
+            <button class="chip warn" id="clrBtn">CLR ✕</button>
+          </div>
+          <div class="knob"><label>FX INTENSITY <b id="fxVal">100%</b></label><input id="fx" type="range" min="0" max="150" value="100"></div>
+          <div class="toggles">
+            <button class="tog on" id="togRain">RAIN</button>
+            <button class="tog on" id="togCam">AUTO-CAM</button>
+            <button class="tog on" id="togBloom">BLOOM</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="boot">
+  <div class="grid-deco"></div>
+  <div class="biglogo">KODO-CITY<span class="jp">鼓動都市</span></div>
+  <div class="tag">A VOXEL MEGACITY THAT DANCES TO YOUR SEQUENCER</div>
+  <button id="initBtn">INITIALIZE GRID</button>
+  <div class="fine">WEBGL · WEBAUDIO · HEADPHONES RECOMMENDED</div>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   0. SHARED STATE
+================================================================ */
+const TRACKS = ['kick','snare','hat','bass','arp'];
+const TRACK_COLORS = { kick:'--mag', snare:'--cyn', hat:'--amb', bass:'--vio', arp:'--acid' };
+const pattern = {}; TRACKS.forEach(t => pattern[t] = new Array(16).fill(false));
+const muted = {}; TRACKS.forEach(t => muted[t] = false);
+
+const S = {  // live tunables
+  bpm:124, swing:0.08, vol:0.8, fx:1.0,
+  rain:true, autoCam:true, bloom:true, playing:false,
+};
+
+// per-track visual pulse envelopes (0..1, decay per second)
+const pulse = { kick:0, snare:0, hat:0, bass:0, arp:0 };
+const PULSE_DECAY = { kick:7, snare:9, hat:13, bass:6, arp:8 };
+let trafficBoost = 0;
+
+// note maps (semitones). Toggled steps always play their slot's note → always musical.
+const BASS_NOTES = [0,0,3,0, 7,0,3,0, 5,0,3,0, 10,7,5,3];          // over A1 (55 Hz)
+const ARP_NOTES  = [0,3,7,10, 12,15,19,22, 24,22,19,15, 12,10,7,3]; // over A3 (220 Hz)
+
+const PRESETS = [
+  { name:'NIGHT DRIVE', bpm:124, swing:8, rows:{
+      kick :'x...x...x...x...', snare:'....x.......x...', hat:'..x...x...x...x.',
+      bass :'x..x...x..x...x.', arp:'x.....x...x.....' }},
+  { name:'ACID RAIN', bpm:140, swing:14, rows:{
+      kick :'x...x...x...x..x', snare:'....x.......x...', hat:'x.xxx.xxx.xxx.xx',
+      bass :'x.x.x.x.x.x.x.x.', arp:'xxxxxxxxxxxxxxxx' }},
+  { name:'GHOST PROTO', bpm:88, swing:32, rows:{
+      kick :'x.........x.....', snare:'........x.......', hat:'x..x..x..x..x..x',
+      bass :'x.......x.....x.', arp:'......x.......x.' }},
+];
+
+/* ================================================================
+   1. AUDIO ENGINE — Web Audio step sequencer with lookahead scheduler
+================================================================ */
+const Audio = {
+  ctx:null, master:null, analyser:null, comp:null,
+  delay:null, delayFb:null, delaySend:null,
+  noiseBuf:null, gains:{},
+  step:0, nextTime:0, timer:null,
+  LOOKAHEAD:0.12, TICK:25,
+  fft:null,
+};
+const visualQueue = []; // {t, track, step} — consumed by render loop at exact audio time
+
+function initAudio(){
+  if (Audio.ctx) return;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  Audio.ctx = ctx;
+
+  Audio.master = ctx.createGain(); Audio.master.gain.value = S.vol;
+  Audio.comp = ctx.createDynamicsCompressor();
+  Audio.comp.threshold.value = -14; Audio.comp.knee.value = 20;
+  Audio.comp.ratio.value = 4; Audio.comp.attack.value = 0.004; Audio.comp.release.value = 0.18;
+  Audio.analyser = ctx.createAnalyser();
+  Audio.analyser.fftSize = 1024; Audio.analyser.smoothingTimeConstant = 0.78;
+  Audio.fft = new Uint8Array(Audio.analyser.frequencyBinCount);
+
+  Audio.master.connect(Audio.comp);
+  Audio.comp.connect(Audio.analyser);
+  Audio.analyser.connect(ctx.destination);
+
+  // per-track buses
+  const lvl = { kick:0.95, snare:0.8, hat:0.5, bass:0.78, arp:0.5 };
+  TRACKS.forEach(t => {
+    const g = ctx.createGain(); g.gain.value = lvl[t];
+    g.connect(Audio.master); Audio.gains[t] = g;
+  });
+
+  // tempo-synced delay (dotted 8th) for the arp — instant cyberpunk
+  Audio.delay = ctx.createDelay(1.5);
+  Audio.delayFb = ctx.createGain(); Audio.delayFb.gain.value = 0.32;
+  Audio.delaySend = ctx.createGain(); Audio.delaySend.gain.value = 0.45;
+  const delayWet = ctx.createGain(); delayWet.gain.value = 0.5;
+  Audio.delaySend.connect(Audio.delay);
+  Audio.delay.connect(Audio.delayFb); Audio.delayFb.connect(Audio.delay);
+  Audio.delay.connect(delayWet); delayWet.connect(Audio.gains.arp);
+  syncDelay();
+
+  // shared 1s white-noise buffer
+  const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+  Audio.noiseBuf = buf;
+}
+function syncDelay(){
+  if (Audio.delay) Audio.delay.delayTime.value = (60/S.bpm) * 0.75;
+}
+
+/* ---------- synth voices (all synthesized, zero samples) ---------- */
+function vKick(t){
+  const c = Audio.ctx;
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(160, t);
+  o.frequency.exponentialRampToValueAtTime(44, t + 0.12);
+  g.gain.setValueAtTime(1, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+  o.connect(g); g.connect(Audio.gains.kick);
+  o.start(t); o.stop(t + 0.45);
+  // attack click
+  const n = c.createBufferSource(); n.buffer = Audio.noiseBuf;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4000;
+  const ng = c.createGain();
+  ng.gain.setValueAtTime(0.4, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+  n.connect(hp); hp.connect(ng); ng.connect(Audio.gains.kick);
+  n.start(t); n.stop(t + 0.04);
+}
+function vSnare(t){
+  const c = Audio.ctx;
+  const n = c.createBufferSource(); n.buffer = Audio.noiseBuf;
+  n.playbackRate.value = 0.9 + Math.random()*0.2;
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.9;
+  const ng = c.createGain();
+  ng.gain.setValueAtTime(0.85, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+  n.connect(bp); bp.connect(ng); ng.connect(Audio.gains.snare);
+  n.start(t); n.stop(t + 0.22);
+  const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = 190;
+  const og = c.createGain();
+  og.gain.setValueAtTime(0.32, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+  o.connect(og); og.connect(Audio.gains.snare);
+  o.start(t); o.stop(t + 0.1);
+}
+function vHat(t, open){
+  const c = Audio.ctx;
+  const n = c.createBufferSource(); n.buffer = Audio.noiseBuf;
+  n.playbackRate.value = 1.4;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7500;
+  const g = c.createGain();
+  const dur = open ? 0.13 : 0.045;
+  g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(hp); hp.connect(g); g.connect(Audio.gains.hat);
+  n.start(t); n.stop(t + dur + 0.02);
+}
+function vBass(t, step){
+  const c = Audio.ctx;
+  const f = 55 * Math.pow(2, BASS_NOTES[step]/12);
+  const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+  const sub = c.createOscillator(); sub.type = 'sine'; sub.frequency.value = f/2;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 9;
+  lp.frequency.setValueAtTime(900, t);
+  lp.frequency.exponentialRampToValueAtTime(120, t + 0.22);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+  const sg = c.createGain();
+  sg.gain.setValueAtTime(0.4, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+  o.connect(lp); lp.connect(g); g.connect(Audio.gains.bass);
+  sub.connect(sg); sg.connect(Audio.gains.bass);
+  o.start(t); o.stop(t + 0.3); sub.start(t); sub.stop(t + 0.28);
+}
+function vArp(t, step){
+  const c = Audio.ctx;
+  const f = 220 * Math.pow(2, ARP_NOTES[step]/12);
+  const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.Q.value = 2;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  o.connect(lp); lp.connect(g);
+  g.connect(Audio.gains.arp);
+  g.connect(Audio.delaySend);
+  o.start(t); o.stop(t + 0.2);
+}
+
+/* ---------- lookahead scheduler ---------- */
+function schedulerTick(){
+  const c = Audio.ctx;
+  const horizon = c.currentTime + Audio.LOOKAHEAD;
+  while (Audio.nextTime < horizon){
+    const stepDur = 60 / S.bpm / 4;
+    let t = Audio.nextTime;
+    if (Audio.step % 2 === 1) t += stepDur * S.swing;   // 16th swing
+    const s = Audio.step;
+    if (pattern.kick[s]  && !muted.kick)  { vKick(t);          visualQueue.push({t, track:'kick',  step:s}); }
+    if (pattern.snare[s] && !muted.snare) { vSnare(t);         visualQueue.push({t, track:'snare', step:s}); }
+    if (pattern.hat[s]   && !muted.hat)   { vHat(t, s%4===2);  visualQueue.push({t, track:'hat',   step:s}); }
+    if (pattern.bass[s]  && !muted.bass)  { vBass(t, s);       visualQueue.push({t, track:'bass',  step:s}); }
+    if (pattern.arp[s]   && !muted.arp)   { vArp(t, s);        visualQueue.push({t, track:'arp',   step:s}); }
+    visualQueue.push({t, track:'_step', step:s});
+    Audio.step = (Audio.step + 1) % 16;
+    Audio.nextTime += stepDur;
+  }
+}
+function play(){
+  initAudio();
+  if (Audio.ctx.state === 'suspended') Audio.ctx.resume();
+  Audio.step = 0;
+  Audio.nextTime = Audio.ctx.currentTime + 0.06;
+  Audio.timer = setInterval(schedulerTick, Audio.TICK);
+  S.playing = true;
+  playBtn.classList.add('playing');
+  playBtn.textContent = '■ HALT';
+}
+function stop(){
+  clearInterval(Audio.timer); Audio.timer = null;
+  visualQueue.length = 0;
+  S.playing = false;
+  playBtn.classList.remove('playing');
+  playBtn.textContent = '▶ RUN';
+  setPlayhead(-1);
+}
+
+/* ================================================================
+   2. THREE.JS — voxel megacity
+================================================================ */
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x04050c);
+scene.fog = new THREE.FogExp2(0x05070f, 0.0042);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.5, 1500);
+camera.position.set(74, 50, 98);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 18, 0);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.45;
+controls.minDistance = 24; controls.maxDistance = 340;
+controls.maxPolarAngle = Math.PI/2 - 0.04;
+let idleTimer = null;
+controls.addEventListener('start', () => {
+  controls.autoRotate = false;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (S.autoCam) controls.autoRotate = true; }, 6000);
+});
+
+/* ---------- lights ---------- */
+const ambient = new THREE.AmbientLight(0x3a4a7e, 1.25); scene.add(ambient);
+const moon = new THREE.DirectionalLight(0x6f86ff, 0.7); moon.position.set(40, 90, 25); scene.add(moon);
+const spireLight = new THREE.PointLight(0xff2d78, 400, 220, 1.8); spireLight.position.set(0, 34, 0); scene.add(spireLight);
+const cyanWash = new THREE.PointLight(0x00b8e0, 240, 260, 1.9); cyanWash.position.set(58, 44, -64); scene.add(cyanWash);
+
+/* ---------- city generation ---------- */
+const BLOCKS=11, BLOCK=8, STREET=4, PITCH=BLOCK+STREET;
+const OX = -(5*PITCH + BLOCK/2);     // centers the middle block on the origin
+const HALF = BLOCKS*PITCH/2 + 6;
+
+const WIN_PALETTE = [
+  [new THREE.Color(0x36e0ff), 0.38],
+  [new THREE.Color(0xffb84d), 0.33],
+  [new THREE.Color(0xff5aa0), 0.16],
+  [new THREE.Color(0xdfe9ff), 0.13],
+];
+function pickWinColor(){
+  let r = Math.random();
+  for (const [c, w] of WIN_PALETTE){ if ((r -= w) <= 0) return c.clone().multiplyScalar(0.3 + Math.random()*0.4); }
+  return WIN_PALETTE[0][0].clone().multiplyScalar(0.5);
+}
+
+const structItems = [];   // {x,y,z,color}
+const winItems = [];      // {x,y,z,color}
+const rooftops = [];      // beacon anchors {x,y,z}
+const tallBuildings = []; // billboard anchors {x,z,w,d,h}
+const tmpCol = new THREE.Color();
+
+function addBuilding(wx, wz, w, d, h){
+  const hueJit = (Math.random()-0.5)*0.04;
+  for (let y = 0; y < h; y++){
+    for (let ix = 0; ix < w; ix++){
+      for (let iz = 0; iz < d; iz++){
+        const edge = ix===0 || iz===0 || ix===w-1 || iz===d-1;
+        if (!edge && y < h-1) continue;            // hollow shell + roof cap
+        const px = wx+ix+0.5, py = y+0.5, pz = wz+iz+0.5;
+        if (edge && y >= 2 && y < h-1 && Math.random() < 0.14){
+          winItems.push({ x:px, y:py, z:pz, color:pickWinColor() });
+        } else {
+          const ao = 0.5 + 0.5 * (y/h);
+          tmpCol.setHSL(0.62 + hueJit, 0.3, (0.09 + 0.13*ao) + Math.random()*0.02);
+          structItems.push({ x:px, y:py, z:pz, color:tmpCol.clone() });
+        }
+      }
+    }
+  }
+  if (h > 18 && Math.random() < 0.35){             // antenna + red beacon
+    const ax = wx + (Math.random()<0.5 ? 1 : w-1) - 0.5 + 1, az = wz + 1.5;
+    for (let y = h; y < h+3; y++){
+      tmpCol.setHSL(0.62, 0.2, 0.07);
+      structItems.push({ x:ax, y:y+0.5, z:az, color:tmpCol.clone() });
+    }
+    winItems.push({ x:ax, y:h+3.5, z:az, color:new THREE.Color(0xff3344) });
+  }
+  if (h > 14) rooftops.push({ x:wx+w/2, y:h, z:wz+d/2 });
+  if (h >= 24) tallBuildings.push({ x:wx, z:wz, w, d, h });
+}
+
+for (let bx = 0; bx < BLOCKS; bx++){
+  for (let bz = 0; bz < BLOCKS; bz++){
+    if (bx >= 4 && bx <= 6 && bz >= 4 && bz <= 6) continue;   // central plaza
+    const wx0 = bx*PITCH + OX, wz0 = bz*PITCH + OX;
+    const distN = Math.max(Math.abs(bx-5), Math.abs(bz-5)) / 5;
+    const height = () => Math.max(4, Math.round(
+      4 + Math.pow(1-distN, 2)*30 + Math.random()*9 + (Math.random()<0.07 ? 14 : 0)));
+    if (Math.random() < 0.55){
+      const w1 = 2 + Math.floor(Math.random()*2);
+      addBuilding(wx0 + Math.floor(Math.random()*(4-w1+1)), wz0 + Math.floor(Math.random()*3),
+                  w1, 3 + Math.floor(Math.random()*3), height());
+      const w2 = 2 + Math.floor(Math.random()*2);
+      addBuilding(wx0 + 4 + Math.floor(Math.random()*(4-w2+1)), wz0 + Math.floor(Math.random()*3),
+                  w2, 3 + Math.floor(Math.random()*3), height());
+    } else {
+      const w = 3 + Math.floor(Math.random()*4), d = 3 + Math.floor(Math.random()*4);
+      addBuilding(wx0 + Math.floor(Math.random()*(BLOCK-w+1)), wz0 + Math.floor(Math.random()*(BLOCK-d+1)),
+                  w, d, height());
+    }
+  }
+}
+
+/* ---------- the spire (hero tower, own meshes so it can pulse) ---------- */
+const spireGroup = new THREE.Group(); scene.add(spireGroup);
+const spireStruct = [], spireWin = [];
+const SPIRE_STAGES = [ {r:4,y0:0,y1:12}, {r:3,y0:12,y1:22}, {r:2,y0:22,y1:32}, {r:1,y0:32,y1:44} ];
+for (const st of SPIRE_STAGES){
+  for (let y = st.y0; y < st.y1; y++){
+    for (let ix = -st.r; ix <= st.r; ix++){
+      for (let iz = -st.r; iz <= st.r; iz++){
+        if (Math.max(Math.abs(ix), Math.abs(iz)) !== st.r) continue;
+        if (Math.random() < 0.12){
+          spireWin.push({ x:ix, y:y+0.5, z:iz, color:new THREE.Color(0x36e0ff).multiplyScalar(0.3 + Math.random()*0.4) });
+        } else {
+          tmpCol.setHSL(0.7, 0.32, 0.1 + 0.09*(y/44));
+          spireStruct.push({ x:ix, y:y+0.5, z:iz, color:tmpCol.clone() });
+        }
+      }
+    }
+  }
+}
+for (let y = 44; y < 47; y++) spireWin.push({ x:0, y:y+0.5, z:0, color:new THREE.Color(0xfff0f6).multiplyScalar(0.7) });
+
+/* ---------- build instanced meshes ---------- */
+const voxGeo = new THREE.BoxGeometry(1, 1, 1);
+const dummy = new THREE.Object3D();
+
+function buildInstanced(items, material, scale=1){
+  const mesh = new THREE.InstancedMesh(voxGeo, material, items.length);
+  for (let i = 0; i < items.length; i++){
+    dummy.position.set(items[i].x, items[i].y, items[i].z);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, items[i].color);
+  }
+  return mesh;
+}
+const structMat = new THREE.MeshLambertMaterial();
+const windowMat = new THREE.MeshBasicMaterial();
+const cityStruct = buildInstanced(structItems, structMat); scene.add(cityStruct);
+const cityWin = buildInstanced(winItems, windowMat, 1.04); scene.add(cityWin);
+const spStruct = buildInstanced(spireStruct, structMat); spireGroup.add(spStruct);
+const spWin = buildInstanced(spireWin, windowMat, 1.04); spireGroup.add(spWin);
+
+// window base colors for twinkle restore
+const winBase = new Float32Array(winItems.length*3);
+winItems.forEach((it, i) => { winBase[i*3]=it.color.r; winBase[i*3+1]=it.color.g; winBase[i*3+2]=it.color.b; });
+const twinkles = []; // {i, v}
+
+/* ---------- spire dressing: edge lights, tip orb, halo arcs ---------- */
+const coreMat = new THREE.MeshBasicMaterial({ color:0xff2d78 });
+const CORE_BASE = new THREE.Color(0xff2d78);
+for (const st of SPIRE_STAGES){
+  const h = st.y1 - st.y0;
+  for (const sx of [-1,1]) for (const sz of [-1,1]){
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.34, h, 0.34), coreMat);
+    strip.position.set(sx*(st.r+0.12), st.y0 + h/2, sz*(st.r+0.12));
+    spireGroup.add(strip);
+  }
+}
+const tipMat = new THREE.MeshBasicMaterial({ color:0xffd6e8 });
+const TIP_BASE = new THREE.Color(0xffd6e8);
+const tip = new THREE.Mesh(new THREE.SphereGeometry(1.0, 16, 12), tipMat);
+tip.position.y = 48.5; spireGroup.add(tip);
+
+const arcs = [];
+[[8,14,0.28,0.9,0xff2d78],[7,26,-0.22,-1.2,0x00e5ff],[6,38,0.34,1.6,0x8b5bff]].forEach(([r,y,tilt,spd,col]) => {
+  const g = new THREE.Group();
+  g.position.y = y; g.rotation.x = tilt;
+  const m = new THREE.Mesh(
+    new THREE.TorusGeometry(r, 0.13, 8, 64, Math.PI*1.25),
+    new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:0.85, blending:THREE.AdditiveBlending, depthWrite:false, fog:false }));
+  m.rotation.x = Math.PI/2;
+  g.add(m); spireGroup.add(g);
+  arcs.push({ g, spd });
+});
+
+/* ---------- ground, plaza, street current ---------- */
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200),
+  new THREE.MeshLambertMaterial({ color:0x05070d }));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(18, 64),
+  new THREE.MeshLambertMaterial({ color:0x070b16 }));
+plaza.rotation.x = -Math.PI/2; plaza.position.y = 0.02; scene.add(plaza);
+
+const streetMat = new THREE.MeshBasicMaterial({ color:0x1b1040 });
+const STREET_BASE = new THREE.Color(0x5a2bff);
+const streetCoords = [];
+for (let i = 0; i < BLOCKS-1; i++) streetCoords.push(i*PITCH + BLOCK + STREET/2 + OX);
+const cityW = BLOCKS*PITCH;
+for (const c of streetCoords){
+  const sx = new THREE.Mesh(new THREE.BoxGeometry(cityW, 0.12, 0.5), streetMat);
+  sx.position.set(OX + cityW/2 - STREET/2, 0.06, c); scene.add(sx);
+  const sz = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, cityW), streetMat);
+  sz.position.set(c, 0.06, OX + cityW/2 - STREET/2); scene.add(sz);
+}
+const eqTrack = new THREE.Mesh(new THREE.RingGeometry(12.3, 13.7, 64), streetMat);
+eqTrack.rotation.x = -Math.PI/2; eqTrack.position.y = 0.05; scene.add(eqTrack);
+
+/* ---------- EQ ring — 16 spectrum towers circling the spire ---------- */
+const eqBars = [];
+for (let i = 0; i < 16; i++){
+  const ang = (i/16) * Math.PI*2;
+  const base = new THREE.Color().setHSL(0.5 + (i/15)*0.42, 1.0, 0.55);
+  const mat = new THREE.MeshBasicMaterial({ color: base.clone().multiplyScalar(0.25) });
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.8), mat);
+  bar.position.set(Math.cos(ang)*13, 0.5, Math.sin(ang)*13);
+  scene.add(bar);
+  eqBars.push({ mesh:bar, mat, base, v:0, bin: Math.floor(2.5 * Math.pow(1.42, i)) });
+}
+
+/* ---------- traffic (ground) + flyers (sky) ---------- */
+const carGeo = new THREE.BoxGeometry(0.6, 0.34, 2.8);
+const carMat = new THREE.MeshBasicMaterial();
+const NCARS = 170;
+const carMesh = new THREE.InstancedMesh(carGeo, carMat, NCARS);
+const cars = [];
+const trafficStreets = streetCoords.filter((_, i) => i !== 4 && i !== 5); // keep plaza car-free
+{
+  const head = new THREE.Color(0xcfeaff), tail = new THREE.Color(0xff5040), taxi = new THREE.Color(0xffc34d);
+  for (let i = 0; i < NCARS; i++){
+    const axis = Math.random() < 0.5 ? 'x' : 'z';
+    const street = trafficStreets[Math.floor(Math.random()*trafficStreets.length)];
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    cars.push({ axis, lane: street + dir*1.2, dir,
+      pos: -HALF + Math.random()*HALF*2, speed: 8 + Math.random()*14 });
+    const r = Math.random();
+    carMesh.setColorAt(i, r < 0.1 ? taxi : (dir > 0 ? head : tail));
+  }
+  scene.add(carMesh);
+}
+const flyGeo = new THREE.BoxGeometry(0.6, 0.3, 3.4);
+const flyMat = new THREE.MeshBasicMaterial();
+const NFLY = 18;
+const flyMesh = new THREE.InstancedMesh(flyGeo, flyMat, NFLY);
+const flyers = [];
+{
+  const cols = [0xff2d78, 0x00e5ff, 0xb8ff2e, 0xffffff].map(c => new THREE.Color(c));
+  for (let i = 0; i < NFLY; i++){
+    flyers.push({ axis: Math.random()<0.5?'x':'z', lane: -60+Math.random()*120,
+      dir: Math.random()<0.5?1:-1, pos: -HALF+Math.random()*HALF*2,
+      y: 42+Math.random()*36, speed: 18+Math.random()*22, boost: 0 });
+    flyMesh.setColorAt(i, cols[Math.floor(Math.random()*cols.length)]);
+  }
+  scene.add(flyMesh);
+}
+
+/* ---------- shockwave rings (kick: ground magenta / snare: sky cyan) ---------- */
+const ringPool = [];
+for (let i = 0; i < 7; i++){
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.06, 64),
+    new THREE.MeshBasicMaterial({ color:0xff2d78, transparent:true, opacity:0,
+      blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, fog:false }));
+  m.rotation.x = -Math.PI/2; m.visible = false; scene.add(m);
+  ringPool.push({ mesh:m, t:1, dur:0.7, maxR:58, maxOp:0.7 });
+}
+function spawnRing(color, y, maxR, dur, maxOp){
+  const r = ringPool.find(r => r.t >= 1); if (!r) return;
+  r.mesh.material.color.setHex(color);
+  r.mesh.position.y = y;
+  r.maxR = maxR; r.dur = dur; r.maxOp = maxOp;
+  r.t = 0; r.mesh.visible = true;
+}
+
+/* ---------- rooftop beacons (arp) ---------- */
+const pillarPool = [];
+for (let i = 0; i < 8; i++){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.7, 90, 0.7),
+    new THREE.MeshBasicMaterial({ color:0xb8ff2e, transparent:true, opacity:0,
+      blending:THREE.AdditiveBlending, depthWrite:false, fog:false }));
+  m.visible = false; scene.add(m);
+  pillarPool.push({ mesh:m, t:1 });
+}
+function spawnPillar(){
+  const p = pillarPool.find(p => p.t >= 1); if (!p || !rooftops.length) return;
+  const a = rooftops[Math.floor(Math.random()*rooftops.length)];
+  p.mesh.position.set(a.x, a.y + 45, a.z);
+  p.t = 0; p.mesh.visible = true;
+}
+
+/* ---------- neon billboards (canvas textures) ---------- */
+const BB_TEXTS = [
+  ['ラーメン', '#ff5aa0'], ['電脳', '#00e5ff'], ['サイバー', '#b8ff2e'], ['ホテル', '#ffc44d'],
+  ['NEON', '#00e5ff'], ['ナイト', '#ff2d78'], ['データ', '#8b5bff'], ['東京 2.0', '#ffc44d'],
+  ['クラブ', '#ff5aa0'], ['DRINK', '#36e0ff'], ['GRID-9', '#b8ff2e'], ['バー', '#ff2d78'],
+];
+function makeSignTexture(text, color){
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const x = cv.getContext('2d');
+  x.fillStyle = 'rgba(6,9,18,0.94)'; x.fillRect(0, 0, 256, 128);
+  x.strokeStyle = color; x.lineWidth = 5;
+  x.shadowColor = color; x.shadowBlur = 14;
+  x.strokeRect(8, 8, 240, 112);
+  x.font = "700 52px 'Chakra Petch', sans-serif";
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowBlur = 22; x.fillStyle = color;
+  x.fillText(text, 128, 66);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const billboards = [];
+{
+  const picks = [...tallBuildings].sort(() => Math.random()-0.5).slice(0, 12);
+  picks.forEach((b, i) => {
+    const [text, color] = BB_TEXTS[i % BB_TEXTS.length];
+    const wdt = Math.min(b.w, b.d) + 3 + Math.random()*3;
+    const hgt = wdt * 0.5;
+    const mat = new THREE.MeshBasicMaterial({ map: makeSignTexture(text, color), transparent:true, toneMapped:false });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(wdt, hgt), mat);
+    const cx = b.x + b.w/2, cz = b.z + b.d/2;
+    // face away from city center
+    if (Math.abs(cx) > Math.abs(cz)){
+      m.position.set(cx + Math.sign(cx)*(b.w/2 + 0.25), b.h*(0.5 + Math.random()*0.3), cz);
+      m.rotation.y = Math.sign(cx) * Math.PI/2;
+    } else {
+      m.position.set(cx, b.h*(0.5 + Math.random()*0.3), cz + Math.sign(cz)*(b.d/2 + 0.25));
+      m.rotation.y = cz > 0 ? 0 : Math.PI;
+    }
+    scene.add(m);
+    billboards.push({ mesh:m, mat, flick:1 });
+  });
+}
+
+/* ---------- live holo-sign above the spire (sprite, shows BPM + spectrum) ---------- */
+const liveCv = document.createElement('canvas'); liveCv.width = 320; liveCv.height = 160;
+const liveCtx = liveCv.getContext('2d');
+const liveTex = new THREE.CanvasTexture(liveCv); liveTex.colorSpace = THREE.SRGBColorSpace;
+const liveSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: liveTex, transparent:true, fog:false, toneMapped:false }));
+liveSprite.scale.set(19, 9.5, 1); liveSprite.position.set(0, 58, 0); scene.add(liveSprite);
+function drawLiveSign(){
+  const x = liveCtx;
+  x.clearRect(0, 0, 320, 160);
+  x.fillStyle = 'rgba(5,9,20,0.78)'; x.fillRect(0, 0, 320, 160);
+  x.strokeStyle = '#00e5ff'; x.lineWidth = 3;
+  x.shadowColor = '#00e5ff'; x.shadowBlur = 10;
+  x.strokeRect(5, 5, 310, 150);
+  x.shadowBlur = 14;
+  x.font = "700 30px 'Chakra Petch', sans-serif"; x.textAlign = 'left';
+  x.fillStyle = '#ff2d78'; x.fillText('鼓動', 18, 42);
+  x.fillStyle = '#fff'; x.font = "700 21px 'Chakra Petch', sans-serif";
+  x.fillText('KODO-CITY', 86, 40);
+  x.font = "15px 'Share Tech Mono', monospace"; x.fillStyle = '#7d8db8'; x.shadowBlur = 0;
+  x.fillText(`BPM ${S.bpm} · SECTOR-7`, 18, 66);
+  if (Audio.fft){
+    x.shadowBlur = 8;
+    for (let i = 0; i < 16; i++){
+      const v = Audio.fft[eqBars[i].bin] / 255;
+      const h = 4 + v * 62;
+      x.fillStyle = `hsl(${180 + i*9}, 100%, 58%)`;
+      x.shadowColor = x.fillStyle;
+      x.fillRect(18 + i*18, 140 - h, 12, h);
+    }
+  }
+  liveTex.needsUpdate = true;
+}
+
+/* ---------- rain ---------- */
+const NRAIN = 800, RAIN_BOX = 280, RAIN_TOP = 115;
+const rainGeo = new THREE.BufferGeometry();
+const rainPos = new Float32Array(NRAIN*6);
+const rainSpd = new Float32Array(NRAIN);
+for (let i = 0; i < NRAIN; i++){
+  const x = (Math.random()-0.5)*RAIN_BOX, y = Math.random()*RAIN_TOP, z = (Math.random()-0.5)*RAIN_BOX;
+  rainPos.set([x, y, z, x, y+1.4, z], i*6);
+  rainSpd[i] = 55 + Math.random()*40;
+}
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.LineSegments(rainGeo,
+  new THREE.LineBasicMaterial({ color:0x6fb6d8, transparent:true, opacity:0.33 }));
+scene.add(rain);
+
+/* ---------- stars ---------- */
+{
+  const n = 600, p = new Float32Array(n*3);
+  for (let i = 0; i < n; i++){
+    const th = Math.random()*Math.PI*2, ph = Math.acos(Math.random()*0.85);
+    const r = 420 + Math.random()*120;
+    p[i*3] = r*Math.sin(ph)*Math.cos(th);
+    p[i*3+1] = r*Math.cos(ph) + 10;
+    p[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({
+    color:0x8fa3e8, size:1.4, sizeAttenuation:false, transparent:true, opacity:0.7, fog:false })));
+}
+
+/* ---------- post-processing ---------- */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.35, 0.5);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+/* ================================================================
+   3. BEAT → CITY coupling
+================================================================ */
+const beatflash = document.getElementById('beatflash');
+function fire(ev){
+  const fx = S.fx;
+  switch (ev.track){
+    case '_step': setPlayhead(ev.step); return;
+    case 'kick':
+      pulse.kick = fx;
+      spawnRing(0xff2d78, 0.15, 58, 0.7, 0.65*fx);
+      beatflash.style.opacity = 0.85*fx;
+      break;
+    case 'snare':
+      pulse.snare = fx;
+      spawnRing(0x00e5ff, 26, 75, 0.55, 0.3*fx);
+      billboards.forEach(b => { if (Math.random() < 0.6) b.flick = 0; });
+      break;
+    case 'hat':
+      pulse.hat = fx;
+      for (let k = 0; k < 110; k++)
+        twinkles.push({ i: Math.floor(Math.random()*winItems.length), v: 1 });
+      if (twinkles.length > 600) twinkles.splice(0, twinkles.length - 600);
+      break;
+    case 'bass':
+      pulse.bass = fx;
+      trafficBoost = fx;
+      break;
+    case 'arp':
+      pulse.arp = fx;
+      spawnPillar();
+      flyers[Math.floor(Math.random()*NFLY)].boost = 2.6*fx;
+      break;
+  }
+  flashRowLabel(ev.track);
+}
+
+/* ================================================================
+   4. RENDER LOOP
+================================================================ */
+const clock = new THREE.Clock();
+let frames = 0, fpsTime = 0, liveTick = 0;
+const stFps = document.getElementById('stFps');
+const mLow = document.querySelector('#mLow i'), mMid = document.querySelector('#mMid i'), mHi = document.querySelector('#mHi i');
+
+function bandAvg(a, b){
+  let s = 0; for (let i = a; i < b; i++) s += Audio.fft[i];
+  return s / ((b-a) * 255);
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = Audio.ctx ? Audio.ctx.currentTime : 0;
+
+  // consume due audio→visual events (sample-accurate sync)
+  while (visualQueue.length && visualQueue[0].t <= now + 0.004) fire(visualQueue.shift());
+
+  // decay pulses
+  for (const k of TRACKS) pulse[k] *= Math.exp(-dt * PULSE_DECAY[k]);
+  trafficBoost *= Math.exp(-dt * 4);
+  beatflash.style.opacity = (parseFloat(beatflash.style.opacity) || 0) * Math.exp(-dt*9);
+
+  // spectrum
+  let lowE = 0, midE = 0, hiE = 0;
+  if (Audio.analyser && S.playing){
+    Audio.analyser.getByteFrequencyData(Audio.fft);
+    lowE = bandAvg(2, 10); midE = bandAvg(20, 90); hiE = bandAvg(120, 330);
+  } else if (Audio.fft) Audio.fft.fill(0);
+
+  /* --- city reactions --- */
+  // kick: window surge, spire core, light, fov punch, spire stretch
+  const wPump = 1 + pulse.kick * 0.45;
+  windowMat.color.setRGB(wPump, wPump, wPump);
+  coreMat.color.copy(CORE_BASE).multiplyScalar(1.1 + pulse.kick*1.3);
+  tipMat.color.copy(TIP_BASE).multiplyScalar(0.9 + pulse.kick*1.0);
+  tip.scale.setScalar(1 + pulse.kick*0.55);
+  spireLight.intensity = 260 + pulse.kick*900;
+  spireGroup.scale.y = 1 + pulse.kick*0.03;
+  camera.fov = 52 - pulse.kick*2.3;
+  camera.updateProjectionMatrix();
+
+  // snare: ambient flash
+  ambient.intensity = 0.95 + pulse.snare*0.5;
+
+  // bass: street current + eq track
+  streetMat.color.copy(STREET_BASE).multiplyScalar(0.22 + pulse.bass*1.1 + lowE*0.8);
+
+  // bloom pump
+  bloom.strength = 0.5 + pulse.kick*0.25 + lowE*0.18;
+
+  // spire arcs spin
+  for (const a of arcs) a.g.rotation.y += (a.spd * (1 + lowE*1.6) + pulse.kick*3.2*Math.sign(a.spd)) * dt;
+
+  // EQ ring bars
+  for (const b of eqBars){
+    const target = Audio.fft ? Audio.fft[b.bin]/255 : 0;
+    b.v += (target - b.v) * Math.min(1, dt*14);
+    const h = 0.5 + b.v*22;
+    b.mesh.scale.y = h; b.mesh.position.y = h/2;
+    b.mat.color.copy(b.base).multiplyScalar(0.22 + b.v*1.5);
+  }
+
+  // traffic
+  const tMult = 1 + trafficBoost*1.7 + lowE*0.8;
+  for (let i = 0; i < NCARS; i++){
+    const c = cars[i];
+    c.pos += c.speed * tMult * c.dir * dt;
+    if (c.pos > HALF) c.pos = -HALF; else if (c.pos < -HALF) c.pos = HALF;
+    if (c.axis === 'x'){ dummy.position.set(c.pos, 0.45, c.lane); dummy.rotation.set(0, Math.PI/2, 0); }
+    else { dummy.position.set(c.lane, 0.45, c.pos); dummy.rotation.set(0, 0, 0); }
+    dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+    carMesh.setMatrixAt(i, dummy.matrix);
+  }
+  carMesh.instanceMatrix.needsUpdate = true;
+
+  // flyers
+  for (let i = 0; i < NFLY; i++){
+    const f = flyers[i];
+    f.boost *= Math.exp(-dt*3);
+    f.pos += f.speed * (1 + f.boost) * f.dir * dt;
+    if (f.pos > HALF+30) f.pos = -HALF-30; else if (f.pos < -HALF-30) f.pos = HALF+30;
+    const bob = Math.sin(now*1.3 + i*2.1) * 1.2;
+    if (f.axis === 'x'){ dummy.position.set(f.pos, f.y + bob, f.lane); dummy.rotation.set(0, Math.PI/2, 0); }
+    else { dummy.position.set(f.lane, f.y + bob, f.pos); dummy.rotation.set(0, 0, 0); }
+    dummy.scale.set(1, 1, 1 + f.boost*0.8); dummy.updateMatrix();
+    flyMesh.setMatrixAt(i, dummy.matrix);
+  }
+  flyMesh.instanceMatrix.needsUpdate = true;
+
+  // shockwave rings
+  for (const r of ringPool){
+    if (r.t >= 1) continue;
+    r.t += dt / r.dur;
+    if (r.t >= 1){ r.mesh.visible = false; continue; }
+    const e = 1 - Math.pow(1 - r.t, 3);
+    r.mesh.scale.setScalar(1 + e * r.maxR);
+    r.mesh.material.opacity = Math.pow(1 - r.t, 2) * r.maxOp;
+  }
+
+  // beacons
+  for (const p of pillarPool){
+    if (p.t >= 1) continue;
+    p.t += dt / 0.55;
+    if (p.t >= 1){ p.mesh.visible = false; continue; }
+    p.mesh.material.opacity = Math.pow(1 - p.t, 1.6) * 0.85;
+    p.mesh.scale.x = p.mesh.scale.z = 1 - p.t*0.6;
+  }
+
+  // window twinkles (hat)
+  if (twinkles.length){
+    for (let k = twinkles.length - 1; k >= 0; k--){
+      const tw = twinkles[k];
+      tw.v *= Math.exp(-dt*6);
+      const i = tw.i, m = 1 + tw.v*2.6;
+      tmpCol.setRGB(winBase[i*3]*m, winBase[i*3+1]*m, winBase[i*3+2]*m);
+      cityWin.setColorAt(i, tmpCol);
+      if (tw.v < 0.04){
+        tmpCol.setRGB(winBase[i*3], winBase[i*3+1], winBase[i*3+2]);
+        cityWin.setColorAt(i, tmpCol);
+        twinkles.splice(k, 1);
+      }
+    }
+    cityWin.instanceColor.needsUpdate = true;
+  }
+
+  // billboard flicker (snare)
+  for (const b of billboards){
+    if (b.flick >= 1) continue;
+    b.flick += dt / 0.14;
+    b.mat.opacity = b.flick >= 1 ? 1 : ((Math.sin(b.flick*90) > 0.1) ? 1 : 0.12);
+  }
+
+  // rain
+  if (S.rain){
+    const pos = rainGeo.attributes.position.array;
+    for (let i = 0; i < NRAIN; i++){
+      let y = pos[i*6+1] - rainSpd[i]*dt;
+      let x = pos[i*6] - 5*dt;
+      if (y < 0){ y = RAIN_TOP; x = (Math.random()-0.5)*RAIN_BOX; pos[i*6+2] = pos[i*6+5] = (Math.random()-0.5)*RAIN_BOX; }
+      pos[i*6] = x; pos[i*6+3] = x - 0.12;
+      pos[i*6+1] = y; pos[i*6+4] = y + 1.4;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+
+  // live holo-sign @15fps
+  if (++liveTick % 4 === 0) drawLiveSign();
+
+  // HUD meters
+  mLow.style.height = (5 + lowE*95) + '%';
+  mMid.style.height = (5 + midE*95) + '%';
+  mHi.style.height = (5 + hiE*95) + '%';
+
+  // FPS
+  frames++; fpsTime += dt;
+  if (fpsTime >= 0.5){ stFps.textContent = Math.round(frames/fpsTime); frames = 0; fpsTime = 0; }
+
+  controls.update();
+  if (S.bloom) composer.render(); else renderer.render(scene, camera);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+/* ================================================================
+   5. UI — sequencer grid, transport, presets
+================================================================ */
+const playBtn = document.getElementById('playBtn');
+const seqEl = document.getElementById('seq');
+const cells = {};   // cells[track][step]
+const rowEls = {}, lblEls = {};
+const markers = [];
+let phStep = -1;
+
+// marker row
+{
+  const mr = document.createElement('div'); mr.className = 'mrow';
+  mr.appendChild(Object.assign(document.createElement('div'), { className:'lbl' }));
+  for (let s = 0; s < 16; s++){
+    const mk = document.createElement('div');
+    mk.className = 'mk' + (s%4===0 ? ' q' : '') + (s%4===0 && s>0 ? ' g' : '');
+    mr.appendChild(mk); markers.push(mk);
+  }
+  seqEl.appendChild(mr);
+}
+// track rows
+for (const t of TRACKS){
+  const row = document.createElement('div'); row.className = 'srow';
+  row.style.setProperty('--tc', `var(${TRACK_COLORS[t]})`);
+  const lbl = document.createElement('div'); lbl.className = 'lbl';
+  lbl.innerHTML = `<i></i>${t.toUpperCase()}`;
+  lbl.title = 'click to mute';
+  lbl.addEventListener('click', () => {
+    muted[t] = !muted[t];
+    row.classList.toggle('muted', muted[t]);
+  });
+  row.appendChild(lbl);
+  cells[t] = [];
+  for (let s = 0; s < 16; s++){
+    const b = document.createElement('button');
+    b.className = 'st' + (s%4===0 && s>0 ? ' g' : '');
+    b.addEventListener('click', () => {
+      pattern[t][s] = !pattern[t][s];
+      b.classList.toggle('on', pattern[t][s]);
+      deselectChips();
+    });
+    row.appendChild(b); cells[t].push(b);
+  }
+  seqEl.appendChild(row);
+  rowEls[t] = row; lblEls[t] = lbl;
+}
+function refreshGrid(){
+  for (const t of TRACKS) for (let s = 0; s < 16; s++)
+    cells[t][s].classList.toggle('on', pattern[t][s]);
+}
+function setPlayhead(step){
+  if (phStep >= 0){
+    markers[phStep].classList.remove('ph');
+    for (const t of TRACKS) cells[t][phStep].classList.remove('ph');
+  }
+  phStep = step;
+  if (step >= 0){
+    markers[step].classList.add('ph');
+    for (const t of TRACKS) cells[t][step].classList.add('ph');
+  }
+}
+function flashRowLabel(t){
+  const l = lblEls[t]; if (!l) return;
+  l.classList.add('hit');
+  setTimeout(() => l.classList.remove('hit'), 110);
+}
+
+/* transport bindings */
+playBtn.addEventListener('click', () => S.playing ? stop() : play());
+const bpmBig = document.getElementById('bpmBig');
+bindRange('bpm', 'bpmVal', v => {
+  S.bpm = +v; syncDelay();
+  bpmBig.innerHTML = `${v}<small> BPM</small>`;
+  return v;
+});
+bindRange('swing', 'swVal', v => { S.swing = v/100; return v + '%'; });
+bindRange('vol', 'volVal', v => {
+  S.vol = v/100;
+  if (Audio.master) Audio.master.gain.value = S.vol;
+  return v;
+});
+bindRange('fx', 'fxVal', v => { S.fx = v/100; return v + '%'; });
+function bindRange(id, valId, fn){
+  const el = document.getElementById(id), val = document.getElementById(valId);
+  el.addEventListener('input', () => val.textContent = fn(el.value));
+}
+
+/* presets */
+function strToRow(s){ return [...s].map(ch => ch === 'x'); }
+function applyPreset(i){
+  const p = PRESETS[i];
+  for (const t of TRACKS) pattern[t] = strToRow(p.rows[t]);
+  S.bpm = p.bpm; S.swing = p.swing/100;
+  document.getElementById('bpm').value = p.bpm;
+  document.getElementById('bpmVal').textContent = p.bpm;
+  bpmBig.innerHTML = `${p.bpm}<small> BPM</small>`;
+  document.getElementById('swing').value = p.swing;
+  document.getElementById('swVal').textContent = p.swing + '%';
+  syncDelay(); refreshGrid();
+  document.querySelectorAll('.chip[data-preset]').forEach((c, j) => c.classList.toggle('sel', j === i));
+}
+function deselectChips(){
+  document.querySelectorAll('.chip[data-preset]').forEach(c => c.classList.remove('sel'));
+}
+document.querySelectorAll('.chip[data-preset]').forEach(c =>
+  c.addEventListener('click', () => applyPreset(+c.dataset.preset)));
+document.getElementById('rndBtn').addEventListener('click', () => {
+  const prob = { kick:0.32, snare:0.14, hat:0.55, bass:0.4, arp:0.3 };
+  for (const t of TRACKS) pattern[t] = pattern[t].map(() => Math.random() < prob[t]);
+  pattern.kick[0] = true;
+  pattern.snare[4] = pattern.snare[12] = Math.random() < 0.85;
+  refreshGrid(); deselectChips();
+});
+document.getElementById('clrBtn').addEventListener('click', () => {
+  for (const t of TRACKS) pattern[t].fill(false);
+  refreshGrid(); deselectChips();
+});
+
+/* toggles */
+function bindTog(id, key, fn){
+  const el = document.getElementById(id);
+  el.addEventListener('click', () => {
+    S[key] = !S[key];
+    el.classList.toggle('on', S[key]);
+    if (fn) fn(S[key]);
+  });
+}
+bindTog('togRain', 'rain', on => rain.visible = on);
+bindTog('togCam', 'autoCam', on => controls.autoRotate = on);
+bindTog('togBloom', 'bloom');
+
+/* keyboard */
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.code === 'Space'){ e.preventDefault(); S.playing ? stop() : play(); }
+  else if (e.key === 'r' || e.key === 'R') document.getElementById('rndBtn').click();
+  else if (e.key >= '1' && e.key <= '3') applyPreset(+e.key - 1);
+});
+
+/* ================================================================
+   6. BOOT
+================================================================ */
+const totalVox = structItems.length + winItems.length + spireStruct.length + spireWin.length;
+document.getElementById('stVox').textContent = totalVox.toLocaleString();
+document.getElementById('stTrf').textContent = `${NCARS + NFLY} units`;
+
+const BOOT_LINES = [
+  `> voxel lattice ....... ${totalVox.toLocaleString()} nodes`,
+  `> audio core .......... ONLINE`,
+  `> weather.exe ......... RAIN`,
+  `> traffic ai .......... ${NCARS + NFLY} units`,
+  `> beat sync ........... LOCKED`,
+];
+function typeBootLog(){
+  const el = document.getElementById('bootlog');
+  let li = 0, ci = 0, out = '';
+  (function tick(){
+    if (li >= BOOT_LINES.length) return;
+    ci += 2;
+    const line = BOOT_LINES[li];
+    el.textContent = out + line.slice(0, ci);
+    if (ci >= line.length){ out += line + '\n'; li++; ci = 0; }
+    setTimeout(tick, 14);
+  })();
+}
+
+document.getElementById('initBtn').addEventListener('click', () => {
+  document.getElementById('boot').classList.add('gone');
+  initAudio();
+  applyPreset(0);
+  play();
+  typeBootLog();
+});
+
+applyPreset(0);
+animate();
+</script>
+</body>
+</html>

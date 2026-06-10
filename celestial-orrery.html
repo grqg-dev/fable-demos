@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ORRERY — a generative celestial instrument</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --gold: #d9b06c;
+    --gold-bright: #ffd9a0;
+    --gold-dim: rgba(217, 176, 108, 0.35);
+    --ink: #05070d;
+    --ice: #9fd8ff;
+    --text: #e8ddc8;
+    --mono: 'IBM Plex Mono', monospace;
+    --display: 'Marcellus', serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 120% 90% at 50% 110%, #101a2e 0%, transparent 60%),
+      radial-gradient(ellipse 90% 70% at 80% -10%, #16121f 0%, transparent 55%),
+      var(--ink);
+    font-family: var(--mono);
+    color: var(--text);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #stage { position: fixed; inset: 0; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+
+  /* ---- film grain + vignette ---- */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity: 0.045;
+    mix-blend-mode: overlay;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 49;
+    box-shadow: inset 0 0 28vmin rgba(0,0,0,0.75);
+  }
+
+  /* ---- chrome ---- */
+  .hud { position: fixed; z-index: 60; }
+
+  #masthead {
+    top: 34px; left: 40px;
+    line-height: 1;
+  }
+  #masthead h1 {
+    font-family: var(--display);
+    font-weight: 400;
+    font-size: clamp(26px, 3.2vw, 40px);
+    letter-spacing: 0.42em;
+    color: var(--gold-bright);
+    text-shadow: 0 0 24px rgba(255, 217, 160, 0.35);
+  }
+  #masthead .sub {
+    margin-top: 10px;
+    font-size: 10px;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: var(--gold-dim);
+  }
+
+  #readout {
+    top: 38px; right: 40px;
+    text-align: right;
+  }
+  #chord-numeral {
+    font-family: var(--display);
+    font-size: clamp(30px, 3.6vw, 46px);
+    color: var(--gold-bright);
+    letter-spacing: 0.08em;
+    text-shadow: 0 0 22px rgba(255, 217, 160, 0.3);
+    min-height: 1em;
+    transition: opacity 0.4s;
+  }
+  #chord-name {
+    margin-top: 6px;
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+  #bar-counter {
+    margin-top: 12px;
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: rgba(232, 221, 200, 0.4);
+  }
+
+  #hint {
+    bottom: 118px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(232, 221, 200, 0.28);
+    white-space: nowrap;
+    transition: opacity 1.2s;
+  }
+
+  /* ---- console ---- */
+  #console {
+    bottom: 28px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    padding: 16px 28px;
+    border: 1px solid rgba(217, 176, 108, 0.22);
+    background: rgba(7, 10, 18, 0.55);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-radius: 2px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  }
+  #console::before, #console::after {
+    content: '✦';
+    color: var(--gold-dim);
+    font-size: 9px;
+  }
+
+  .ctl { display: flex; flex-direction: column; gap: 7px; align-items: center; }
+  .ctl label {
+    font-size: 8px;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--gold-dim);
+  }
+  .ctl .val {
+    font-size: 9px;
+    letter-spacing: 0.15em;
+    color: var(--gold);
+    min-height: 11px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 96px; height: 14px;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 1px;
+    background: rgba(217, 176, 108, 0.4);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px; height: 11px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 1px solid var(--gold);
+    box-shadow: 0 0 8px rgba(217, 176, 108, 0.5);
+    transition: box-shadow 0.2s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 14px rgba(255, 217, 160, 0.9);
+  }
+  input[type="range"]::-moz-range-track { height: 1px; background: rgba(217,176,108,0.4); }
+  input[type="range"]::-moz-range-thumb {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--ink); border: 1px solid var(--gold);
+  }
+
+  select {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--gold);
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(217, 176, 108, 0.4);
+    padding: 2px 4px;
+    cursor: pointer;
+    outline: none;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  select option { background: #0a0d16; color: var(--text); }
+
+  button {
+    font-family: var(--mono);
+    cursor: pointer;
+    background: transparent;
+    color: var(--gold);
+    border: 1px solid rgba(217, 176, 108, 0.45);
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    transition: all 0.25s;
+  }
+  button:hover {
+    color: var(--ink);
+    background: var(--gold);
+    box-shadow: 0 0 24px rgba(217, 176, 108, 0.5);
+  }
+
+  #play-btn {
+    width: 52px; height: 52px;
+    border-radius: 50%;
+    font-size: 14px;
+    display: grid;
+    place-items: center;
+    padding-left: 3px;
+  }
+  #play-btn.playing { padding-left: 0; }
+
+  #recast-btn {
+    font-size: 9px;
+    padding: 10px 18px;
+  }
+
+  .divider {
+    width: 1px;
+    height: 40px;
+    background: linear-gradient(transparent, rgba(217,176,108,0.35), transparent);
+  }
+
+  /* ---- entry veil ---- */
+  #veil {
+    position: fixed; inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 45%, rgba(22, 27, 45, 0.85) 0%, rgba(5, 7, 13, 0.97) 70%);
+    transition: opacity 1.6s ease, visibility 1.6s;
+  }
+  #veil.gone { opacity: 0; visibility: hidden; }
+  #veil .inner { text-align: center; }
+  #veil h1 {
+    font-family: var(--display);
+    font-weight: 400;
+    font-size: clamp(44px, 9vw, 110px);
+    letter-spacing: 0.5em;
+    margin-left: 0.5em;  /* recenters letterspaced text */
+    color: var(--gold-bright);
+    text-shadow: 0 0 60px rgba(255, 217, 160, 0.4);
+    animation: breathe 4s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%, 100% { text-shadow: 0 0 40px rgba(255,217,160,0.25); }
+    50% { text-shadow: 0 0 90px rgba(255,217,160,0.55); }
+  }
+  #veil .tagline {
+    margin-top: 22px;
+    font-size: 10px;
+    letter-spacing: 0.5em;
+    text-transform: uppercase;
+    color: rgba(217, 176, 108, 0.5);
+  }
+  #veil .desc {
+    margin: 34px auto 0;
+    max-width: 420px;
+    font-size: 11px;
+    line-height: 2.1;
+    letter-spacing: 0.08em;
+    color: rgba(232, 221, 200, 0.55);
+  }
+  #begin-btn {
+    margin-top: 44px;
+    font-size: 11px;
+    padding: 16px 52px;
+    animation: pulse-border 3s ease-in-out infinite;
+  }
+  @keyframes pulse-border {
+    0%, 100% { border-color: rgba(217,176,108,0.35); }
+    50% { border-color: rgba(255,217,160,0.9); }
+  }
+  #veil .orn {
+    margin-top: 40px;
+    color: var(--gold-dim);
+    font-size: 11px;
+    letter-spacing: 1.2em;
+  }
+
+  @media (max-width: 880px) {
+    #console { gap: 14px; padding: 12px 16px; max-width: 94vw; flex-wrap: wrap; justify-content: center; }
+    #masthead { top: 20px; left: 20px; }
+    #readout { top: 22px; right: 20px; }
+    input[type="range"] { width: 70px; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<div class="hud" id="masthead">
+  <h1>ORRERY</h1>
+  <div class="sub">a generative celestial instrument</div>
+</div>
+
+<div class="hud" id="readout">
+  <div id="chord-numeral">—</div>
+  <div id="chord-name">awaiting motion</div>
+  <div id="bar-counter"></div>
+</div>
+
+<div class="hud" id="hint">drag to orbit &nbsp;·&nbsp; scroll to approach &nbsp;·&nbsp; space to play / pause</div>
+
+<div class="hud" id="console">
+  <button id="play-btn" title="play / pause">▶</button>
+  <div class="divider"></div>
+  <div class="ctl">
+    <label>Tempo</label>
+    <input type="range" id="bpm" min="50" max="108" value="72" step="1">
+    <div class="val" id="bpm-val">♩ = 72</div>
+  </div>
+  <div class="ctl">
+    <label>Density</label>
+    <input type="range" id="density" min="0" max="100" value="65" step="1">
+    <div class="val" id="density-val">65%</div>
+  </div>
+  <div class="ctl">
+    <label>Space</label>
+    <input type="range" id="space" min="0" max="100" value="55" step="1">
+    <div class="val" id="space-val">55%</div>
+  </div>
+  <div class="divider"></div>
+  <div class="ctl">
+    <label>Mode</label>
+    <select id="scale">
+      <option value="lydian" selected>Lydian</option>
+      <option value="dorian">Dorian</option>
+      <option value="mixolydian">Mixolydian</option>
+      <option value="aeolian">Aeolian</option>
+      <option value="pentaMaj">Penta · Maj</option>
+      <option value="pentaMin">Penta · Min</option>
+    </select>
+    <div class="val"></div>
+  </div>
+  <div class="ctl">
+    <label>Root</label>
+    <select id="root">
+      <option value="0">C</option><option value="1">C♯</option>
+      <option value="2" selected>D</option><option value="3">E♭</option>
+      <option value="4">E</option><option value="5">F</option>
+      <option value="6">F♯</option><option value="7">G</option>
+      <option value="8">A♭</option><option value="9">A</option>
+      <option value="10">B♭</option><option value="11">B</option>
+    </select>
+    <div class="val"></div>
+  </div>
+  <div class="divider"></div>
+  <button id="recast-btn">✦ Recast</button>
+</div>
+
+<div id="veil">
+  <div class="inner">
+    <h1>ORRERY</h1>
+    <div class="tagline">a generative celestial instrument</div>
+    <p class="desc">
+      Seven bodies orbit a dying star, each on its own period —
+      whole bars, halves, dotted rhythms. When a body crosses its
+      meridian, it sounds. The mechanism composes itself, forever,
+      and never the same way twice.
+    </p>
+    <button id="begin-btn">Set in Motion</button>
+    <div class="orn">✦ ✦ ✦</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   STATE
+================================================================ */
+const TWO_PI = Math.PI * 2;
+const mod = (a, n) => ((a % n) + n) % n;
+const rand = (a, b) => a + Math.random() * (b - a);
+const choice = arr => arr[Math.floor(Math.random() * arr.length)];
+
+const SCALES = {
+  lydian:     [0, 2, 4, 6, 7, 9, 11],
+  dorian:     [0, 2, 3, 5, 7, 9, 10],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  aeolian:    [0, 2, 3, 5, 7, 8, 10],
+  pentaMaj:   [0, 2, 4, 7, 9],
+  pentaMin:   [0, 3, 5, 7, 10],
+};
+const NOTE_NAMES = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const NUMERALS = ['I','II','III','IV','V','VI','VII'];
+
+const state = {
+  bpm: 72,
+  density: 0.65,
+  space: 0.55,
+  scaleName: 'lydian',
+  rootIdx: 2,          // D
+  playing: false,
+  started: false,
+};
+const secPerBar = () => 240 / state.bpm;     // 4/4
+const scale = () => SCALES[state.scaleName];
+
+/* Each ring: orbit radius, period in bars, voice, octave offset, color */
+const RING_DEFS = [
+  { radius: 1.75, bars: 8,    voice: 'bass',  oct: 0, color: 0xff9a76, size: 0.150 },
+  { radius: 2.35, bars: 4,    voice: 'bell',  oct: 1, color: 0xffc98a, size: 0.125 },
+  { radius: 2.95, bars: 2,    voice: 'pluck', oct: 1, color: 0xffd9a0, size: 0.105 },
+  { radius: 3.55, bars: 1.5,  voice: 'pluck', oct: 2, color: 0xffe7bd, size: 0.095 },
+  { radius: 4.15, bars: 1,    voice: 'pluck', oct: 2, color: 0xbfe3ff, size: 0.085 },
+  { radius: 4.75, bars: 0.75, voice: 'spark', oct: 3, color: 0x9fd8ff, size: 0.070 },
+  { radius: 5.35, bars: 0.5,  voice: 'spark', oct: 3, color: 0xd6f0ff, size: 0.058 },
+];
+/* density floor each ring needs before it fires (slow rings always fire) */
+const DENSITY_NEED = [0, 0, 0.10, 0.22, 0.38, 0.58, 0.74];
+
+/* ================================================================
+   HARMONY
+================================================================ */
+const harmony = {
+  progression: [0, 5, 3, 4],
+  chordBars: 2,
+  t0: 0,
+  baseIdx: 0,
+  nextPadT: 0,
+};
+
+function newProgression() {
+  const n = scale().length;
+  const pool = n === 7 ? [0, 0, 3, 3, 4, 4, 5, 5, 1, 2, 6] : [0, 0, 3, 3, 4, 1, 2];
+  const len = choice([4, 4, 4, 8]);
+  const prog = [0];
+  for (let i = 1; i < len; i++) {
+    let d = choice(pool);
+    let guard = 0;
+    while (d === prog[i - 1] && guard++ < 8) d = choice(pool);
+    prog.push(d);
+  }
+  harmony.progression = prog;
+}
+
+function chordIdxAt(t) {
+  return harmony.baseIdx + Math.floor((t - harmony.t0) / (harmony.chordBars * secPerBar()));
+}
+function chordDegreeAt(t) {
+  return harmony.progression[mod(chordIdxAt(t), harmony.progression.length)];
+}
+/* degree (free integer, octave-wrapping through the scale) -> frequency */
+function degFreq(deg, oct) {
+  const s = scale(), n = s.length;
+  const semis = s[mod(deg, n)] + 12 * Math.floor(deg / n);
+  const midi = 36 + state.rootIdx + semis + 12 * oct;   // C2 base
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+function chordTones(deg) { return [deg, deg + 2, deg + 4]; }
+
+function chordLabel(deg) {
+  const s = scale(), n = s.length;
+  const a = s[mod(deg, n)];
+  const b = s[mod(deg + 2, n)] + 12 * Math.floor((mod(deg, n) + 2) / n);
+  const c = s[mod(deg + 4, n)] + 12 * Math.floor((mod(deg, n) + 4) / n);
+  const i1 = mod(b - a, 12), i2 = mod(c - a, 12);
+  let q = 'sus';
+  if (i1 === 4 && i2 === 7) q = 'major';
+  else if (i1 === 3 && i2 === 7) q = 'minor';
+  else if (i1 === 3 && i2 === 6) q = 'dim';
+  else if (i1 === 4 && i2 === 8) q = 'aug';
+  const rootName = NOTE_NAMES[mod(state.rootIdx + a, 12)];
+  const numeral = NUMERALS[mod(deg, 7)] || '·';
+  return { numeral, name: `${rootName} ${q}` };
+}
+
+/* ================================================================
+   AUDIO ENGINE
+================================================================ */
+let ctx = null;
+let master, verbReturn, verbSend, delaySendL, analyser;
+const buses = {};
+const visualQueue = [];   // { t, ring, vel }
+
+function buildAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  master = ctx.createGain();
+  master.gain.value = 0.85;
+
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -20;
+  comp.knee.value = 18;
+  comp.ratio.value = 3.5;
+  comp.attack.value = 0.01;
+  comp.release.value = 0.3;
+
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.82;
+
+  master.connect(comp);
+  comp.connect(analyser);
+  analyser.connect(ctx.destination);
+
+  /* --- convolution reverb (generated impulse) --- */
+  const convolver = ctx.createConvolver();
+  const dur = 3.8, rate = ctx.sampleRate, len = Math.floor(dur * rate);
+  const ir = ctx.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+  }
+  convolver.buffer = ir;
+  verbSend = ctx.createGain();
+  verbReturn = ctx.createGain();
+  verbReturn.gain.value = state.space * 1.1;
+  verbSend.connect(convolver);
+  convolver.connect(verbReturn);
+  verbReturn.connect(master);
+
+  /* --- tempo-synced ping-pong delay --- */
+  const dt = 0.75 * 60 / state.bpm;     // dotted eighth
+  const dl = ctx.createDelay(2), dr = ctx.createDelay(2);
+  dl.delayTime.value = dt;
+  dr.delayTime.value = dt;
+  const fb = ctx.createGain(); fb.gain.value = 0.32;
+  const pl = ctx.createStereoPanner(); pl.pan.value = -0.6;
+  const pr = ctx.createStereoPanner(); pr.pan.value = 0.6;
+  const dOut = ctx.createGain(); dOut.gain.value = 0.5;
+  delaySendL = ctx.createGain();
+  delaySendL.connect(dl);
+  dl.connect(pl); pl.connect(dOut);
+  dl.connect(dr);
+  dr.connect(pr); pr.connect(dOut);
+  dr.connect(fb); fb.connect(dl);
+  dOut.connect(master);
+  buses._delayNodes = [dl, dr];
+
+  /* --- per-voice buses: { out, verb amt, delay amt } --- */
+  function makeBus(level, verbAmt, delayAmt) {
+    const g = ctx.createGain(); g.gain.value = level;
+    g.connect(master);
+    const vs = ctx.createGain(); vs.gain.value = verbAmt;
+    g.connect(vs); vs.connect(verbSend);
+    const ds = ctx.createGain(); ds.gain.value = delayAmt;
+    g.connect(ds); ds.connect(delaySendL);
+    return g;
+  }
+  buses.bass  = makeBus(0.85, 0.12, 0.00);
+  buses.bell  = makeBus(0.50, 0.55, 0.18);
+  buses.pluck = makeBus(0.55, 0.38, 0.26);
+  buses.spark = makeBus(0.32, 0.65, 0.40);
+  buses.pad   = makeBus(0.40, 0.50, 0.00);
+
+  /* slow LFO breathing the pad filter */
+  buses.padFilter = ctx.createBiquadFilter();
+  buses.padFilter.type = 'lowpass';
+  buses.padFilter.frequency.value = 750;
+  buses.padFilter.Q.value = 0.6;
+  buses.padFilter.connect(buses.pad);
+  const lfo = ctx.createOscillator();
+  lfo.frequency.value = 0.045;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 320;
+  lfo.connect(lfoG); lfoG.connect(buses.padFilter.frequency);
+  lfo.start();
+}
+
+function syncDelayTime() {
+  if (!ctx) return;
+  const dt = 0.75 * 60 / state.bpm;
+  buses._delayNodes.forEach(d =>
+    d.delayTime.setTargetAtTime(dt, ctx.currentTime, 0.25));
+}
+
+/* ---------------- voices ---------------- */
+function outChain(t, dur, bus, pan) {
+  const p = ctx.createStereoPanner();
+  p.pan.value = pan;
+  p.connect(bus);
+  return p;
+}
+
+function vPluck(t, f, vel, pan) {
+  const out = outChain(t, 3, buses.pluck, pan);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.Q.value = 1.2;
+  lp.frequency.setValueAtTime(Math.min(f * (3 + vel * 5), 9000), t);
+  lp.frequency.exponentialRampToValueAtTime(Math.max(f * 1.4, 120), t + 1.1);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(vel * 0.5, t + 0.006);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+  lp.connect(env); env.connect(out);
+
+  const o1 = ctx.createOscillator();
+  o1.type = 'triangle'; o1.frequency.value = f;
+  const o2 = ctx.createOscillator();
+  o2.type = 'sawtooth'; o2.frequency.value = f * 1.004;
+  const g2 = ctx.createGain(); g2.gain.value = 0.28;
+  o1.connect(lp); o2.connect(g2); g2.connect(lp);
+  o1.start(t); o2.start(t);
+  o1.stop(t + 2.6); o2.stop(t + 2.6);
+}
+
+function vBell(t, f, vel, pan) {
+  const out = outChain(t, 6, buses.bell, pan);
+  const car = ctx.createOscillator(); car.type = 'sine'; car.frequency.value = f;
+  const mod1 = ctx.createOscillator(); mod1.type = 'sine';
+  mod1.frequency.value = f * 2.001;
+  const mg = ctx.createGain();
+  mg.gain.setValueAtTime(f * 2.6 * vel, t);
+  mg.gain.exponentialRampToValueAtTime(f * 0.05, t + 2.0);
+  mod1.connect(mg); mg.connect(car.frequency);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(vel * 0.45, t + 0.01);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + 5.5);
+  car.connect(env); env.connect(out);
+  car.start(t); mod1.start(t);
+  car.stop(t + 5.8); mod1.stop(t + 5.8);
+}
+
+function vBass(t, f, vel, pan) {
+  const out = outChain(t, 6, buses.bass, 0);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 340; lp.Q.value = 0.7;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(vel * 0.8, t + 0.04);
+  env.gain.setTargetAtTime(0.0001, t + 2.2, 1.2);
+  lp.connect(env); env.connect(out);
+  const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = f;
+  const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = f * 2;
+  const g2 = ctx.createGain(); g2.gain.value = 0.25;
+  o1.connect(lp); o2.connect(g2); g2.connect(lp);
+  o1.start(t); o2.start(t); o1.stop(t + 7); o2.stop(t + 7);
+}
+
+function vSpark(t, f, vel, pan) {
+  const out = outChain(t, 3, buses.spark, pan);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(vel * 0.5, t + 0.004);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+  env.connect(out);
+  const o = ctx.createOscillator();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f * rand(0.998, 1.002), t);
+  const h = ctx.createOscillator();
+  h.type = 'sine'; h.frequency.value = f * 3.01;
+  const hg = ctx.createGain(); hg.gain.value = 0.12;
+  o.connect(env); h.connect(hg); hg.connect(env);
+  o.start(t); h.start(t); o.stop(t + 1.8); h.stop(t + 1.8);
+}
+
+const VOICES = { pluck: vPluck, bell: vBell, bass: vBass, spark: vSpark };
+
+/* pad: two detuned saws per chord tone, scheduled at each chord change */
+function vPadChord(t, deg) {
+  const durS = harmony.chordBars * secPerBar();
+  const tones = chordTones(deg);
+  tones.forEach((d, i) => {
+    const f = degFreq(d, 1);
+    [-7, 7].forEach(cents => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = cents + rand(-3, 3);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(0.05, t + 2.2);
+      env.gain.setValueAtTime(0.05, t + durS - 0.4);
+      env.gain.linearRampToValueAtTime(0, t + durS + 2.4);
+      o.connect(env); env.connect(buses.padFilter);
+      o.start(t); o.stop(t + durS + 2.6);
+    });
+  });
+}
+
+/* ================================================================
+   SEQUENCER  — the orbits ARE the score
+================================================================ */
+const rings = [];   // runtime: { def, markerAngle, dir, t0, nextT, step, pan, ...3D refs }
+let schedTimer = null;
+
+function initRingTiming(startT) {
+  rings.forEach((r, i) => {
+    const period = r.def.bars * secPerBar();
+    /* stagger first triggers so the piece unfolds, slow rings first */
+    r.t0 = startT + (i === 0 ? 0.1 : rand(0, Math.min(period, secPerBar() * 2)));
+    r.nextT = r.t0;
+    r.step = 0;
+  });
+  harmony.t0 = startT + 0.1;
+  harmony.baseIdx = 0;
+  harmony.nextPadT = startT + 0.1;
+}
+
+function scheduleNote(r, t) {
+  const i = r.index;
+  const deg = chordDegreeAt(t);
+  const tones = chordTones(deg);
+  /* arpeggiate through chord tones; sparks sometimes leap an octave */
+  let tone = tones[r.step % tones.length];
+  let oct = r.def.oct;
+  if (r.def.voice === 'spark' && Math.random() < 0.3) oct += 1;
+  if (r.def.voice === 'pluck' && Math.random() < 0.15) tone = deg + 7; // color tone
+  r.step++;
+
+  /* density gate */
+  const need = DENSITY_NEED[i];
+  const prob = Math.max(0, Math.min(1, (state.density - need) / Math.max(1 - need, 0.01) * 1.4 + 0.08));
+  if (i > 1 && Math.random() > prob) return;
+
+  const vel = rand(0.55, 1.0) * (i > 4 ? 0.8 : 1);
+  const f = degFreq(r.def.voice === 'bass' ? deg : tone, oct);
+  VOICES[r.def.voice](t, f, vel, r.pan);
+  visualQueue.push({ t, ring: i, vel });
+}
+
+function schedulerTick() {
+  if (!ctx || !state.playing) return;
+  const horizon = ctx.currentTime + 0.4;
+  rings.forEach(r => {
+    const period = r.def.bars * secPerBar();
+    while (r.nextT < horizon) {
+      if (r.nextT >= ctx.currentTime - 0.05) scheduleNote(r, r.nextT);
+      r.nextT += period;
+    }
+  });
+  const chordDur = harmony.chordBars * secPerBar();
+  while (harmony.nextPadT < horizon) {
+    vPadChord(harmony.nextPadT, chordDegreeAt(harmony.nextPadT + 0.01));
+    harmony.nextPadT += chordDur;
+  }
+}
+
+/* keep orbital phase continuous across a tempo change */
+function retime() {
+  if (!ctx) return;
+  const now = ctx.currentTime + 0.05;
+  rings.forEach(r => {
+    const newPeriod = r.def.bars * secPerBar();
+    const oldPeriod = r._lastPeriod || newPeriod;
+    const phase = mod((now - r.t0) / oldPeriod, 1);
+    r.t0 = now - phase * newPeriod;
+    r.nextT = r.t0 + newPeriod;
+    r._lastPeriod = newPeriod;
+  });
+  const newDur = harmony.chordBars * secPerBar();
+  const oldDur = harmony._lastDur || newDur;
+  harmony.baseIdx = chordIdxAtWith(now, oldDur);
+  const phase = mod((now - harmony.t0) / oldDur, 1);
+  harmony.t0 = now - phase * newDur;
+  harmony.nextPadT = harmony.t0 + newDur;
+  harmony._lastDur = newDur;
+  syncDelayTime();
+}
+function chordIdxAtWith(t, dur) {
+  return harmony.baseIdx + Math.floor((t - harmony.t0) / dur);
+}
+
+/* ================================================================
+   SCENE
+================================================================ */
+const stage = document.getElementById('stage');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x05070d, 0.022);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(2.5, 6.2, 10.5);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+stage.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.65, 0.12);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+controls.minDistance = 4;
+controls.maxDistance = 28;
+controls.enablePan = false;
+
+scene.add(new THREE.AmbientLight(0x223044, 0.7));
+const sunLight = new THREE.PointLight(0xffd9a0, 50, 40, 1.8);
+scene.add(sunLight);
+
+/* ---- the star ---- */
+const sun = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(0.62, 3),
+  new THREE.MeshBasicMaterial({ color: 0xffe3b0 })
+);
+scene.add(sun);
+
+/* soft halo sprite */
+function haloTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(255, 225, 175, 0.85)');
+  grad.addColorStop(0.25, 'rgba(255, 200, 140, 0.30)');
+  grad.addColorStop(0.6, 'rgba(200, 140, 90, 0.07)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: haloTexture(), transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending,
+}));
+halo.scale.setScalar(4.2);
+scene.add(halo);
+
+/* ---- rings, bodies, spokes ---- */
+const ringRoot = new THREE.Group();
+scene.add(ringRoot);
+
+RING_DEFS.forEach((def, i) => {
+  const group = new THREE.Group();
+  group.rotation.x = Math.sin(i * 1.7 + 0.6) * 0.20;
+  group.rotation.z = Math.cos(i * 2.3) * 0.11;
+  ringRoot.add(group);
+
+  /* orbit line */
+  const pts = [];
+  for (let k = 0; k <= 160; k++) {
+    const a = (k / 160) * TWO_PI;
+    pts.push(new THREE.Vector3(Math.cos(a) * def.radius, 0, Math.sin(a) * def.radius));
+  }
+  const orbitLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0xd9b06c, transparent: true, opacity: 0.22 })
+  );
+  group.add(orbitLine);
+
+  /* body */
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(def.size, 24, 24),
+    new THREE.MeshStandardMaterial({
+      color: def.color, emissive: def.color,
+      emissiveIntensity: 0.9, roughness: 0.35, metalness: 0.1,
+    })
+  );
+  group.add(body);
+
+  /* spoke: faint line from star to body */
+  const spokeGeo = new THREE.BufferGeometry().setFromPoints(
+    [new THREE.Vector3(), new THREE.Vector3(def.radius, 0, 0)]);
+  const spoke = new THREE.Line(spokeGeo,
+    new THREE.LineBasicMaterial({ color: def.color, transparent: true, opacity: 0.10 }));
+  group.add(spoke);
+
+  /* meridian tick at marker angle (set on recast) */
+  const tick = new THREE.Mesh(
+    new THREE.SphereGeometry(0.02, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xd9b06c, transparent: true, opacity: 0.7 })
+  );
+  group.add(tick);
+
+  rings.push({
+    def, index: i, group, body, spoke, tick,
+    markerAngle: rand(0, TWO_PI),
+    dir: i % 2 === 0 ? 1 : -1,
+    pan: 0, t0: 0, nextT: Infinity, step: 0,
+    flash: 0,
+  });
+});
+
+function placeMarkers() {
+  rings.forEach(r => {
+    r.markerAngle = rand(0, TWO_PI);
+    r.pan = Math.sin(r.markerAngle) * 0.7;
+    r.tick.position.set(
+      Math.cos(r.markerAngle) * r.def.radius, 0,
+      Math.sin(r.markerAngle) * r.def.radius);
+  });
+}
+placeMarkers();
+
+/* ---- ripple pool ---- */
+const ripplePool = [];
+const rippleGeo = new THREE.RingGeometry(0.92, 1.0, 64);
+for (let i = 0; i < 36; i++) {
+  const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: 0,
+    side: THREE.DoubleSide, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
+  m.rotation.x = -Math.PI / 2;
+  m.visible = false;
+  scene.add(m);
+  ripplePool.push({ mesh: m, life: 0, max: 1 });
+}
+function spawnRipple(worldPos, quat, color, strength) {
+  const r = ripplePool.find(p => p.life <= 0);
+  if (!r) return;
+  r.mesh.position.copy(worldPos);
+  r.mesh.quaternion.copy(quat);
+  r.mesh.rotateX(-Math.PI / 2);
+  r.mesh.material.color.set(color);
+  r.life = r.max = 0.9 + strength * 0.5;
+  r.strength = strength;
+  r.mesh.visible = true;
+}
+
+/* ---- starfield ---- */
+function starfield(count, spread, size, opacity) {
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(rand(spread * 0.35, spread));
+    pos.set([v.x, v.y, v.z], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    color: 0xcfd8e8, size, transparent: true, opacity,
+    sizeAttenuation: true, depthWrite: false,
+  });
+  const p = new THREE.Points(geo, mat);
+  scene.add(p);
+  return p;
+}
+const stars1 = starfield(1400, 70, 0.09, 0.75);
+const stars2 = starfield(700, 50, 0.05, 0.45);
+
+/* ================================================================
+   RENDER LOOP
+================================================================ */
+const freqData = new Uint8Array(256);
+const clock = new THREE.Clock();
+const tmpV = new THREE.Vector3();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const audioT = ctx ? ctx.currentTime : 0;
+
+  /* fire queued visual events whose time has come */
+  while (visualQueue.length && visualQueue[0].t <= audioT) {
+    const ev = visualQueue.shift();
+    const r = rings[ev.ring];
+    r.flash = 1;
+    r.body.getWorldPosition(tmpV);
+    spawnRipple(tmpV, r.group.quaternion, r.def.color, ev.vel);
+  }
+  visualQueue.sort((a, b) => a.t - b.t);
+
+  /* bodies along their orbits — phase derived from audio clock */
+  rings.forEach(r => {
+    const period = r.def.bars * secPerBar();
+    const phase = r.t0 !== 0 && isFinite(r.nextT)
+      ? (audioT - r.t0) / period
+      : clock.elapsedTime / (r.def.bars * 3.4);  // gentle idle drift pre-start
+    const a = r.markerAngle + r.dir * TWO_PI * phase;
+    const x = Math.cos(a) * r.def.radius, z = Math.sin(a) * r.def.radius;
+    r.body.position.set(x, 0, z);
+    r.spoke.geometry.attributes.position.setXYZ(1, x, 0, z);
+    r.spoke.geometry.attributes.position.needsUpdate = true;
+
+    r.flash = Math.max(0, r.flash - dt * 2.2);
+    const f = r.flash * r.flash;
+    r.body.material.emissiveIntensity = 0.9 + f * 5;
+    r.body.scale.setScalar(1 + f * 0.9);
+    r.spoke.material.opacity = 0.10 + f * 0.5;
+  });
+
+  /* ripples */
+  ripplePool.forEach(p => {
+    if (p.life <= 0) { p.mesh.visible = false; return; }
+    p.life -= dt;
+    const k = 1 - p.life / p.max;
+    p.mesh.scale.setScalar(0.15 + k * (1.4 + p.strength * 1.6));
+    p.mesh.material.opacity = (1 - k) * 0.7;
+  });
+
+  /* audio-reactive star */
+  let energy = 0;
+  if (analyser && state.playing) {
+    analyser.getByteFrequencyData(freqData);
+    let sum = 0;
+    for (let i = 2; i < 64; i++) sum += freqData[i];
+    energy = sum / (62 * 255);
+  }
+  const pulse = 1 + energy * 0.55 + Math.sin(clock.elapsedTime * 1.2) * 0.02;
+  sun.scale.setScalar(pulse);
+  halo.scale.setScalar(4.2 * (1 + energy * 0.8));
+  sunLight.intensity = 40 + energy * 120;
+  bloom.strength = 0.95 + energy * 0.8;
+
+  stars1.rotation.y += dt * 0.004;
+  stars2.rotation.y -= dt * 0.006;
+  ringRoot.rotation.y += dt * 0.012;
+
+  /* HUD */
+  if (ctx && state.started) {
+    const deg = chordDegreeAt(audioT);
+    const { numeral, name } = chordLabel(deg);
+    if (numeralEl.textContent !== numeral) numeralEl.textContent = numeral;
+    chordNameEl.textContent = name;
+    const bar = Math.max(1, Math.floor((audioT - harmony.t0) / secPerBar()) + 1);
+    barEl.textContent = state.playing ? `bar ${bar} · ♩ ${state.bpm}` : 'held in stasis';
+  }
+
+  controls.update();
+  composer.render();
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+/* ================================================================
+   UI
+================================================================ */
+const numeralEl = document.getElementById('chord-numeral');
+const chordNameEl = document.getElementById('chord-name');
+const barEl = document.getElementById('bar-counter');
+const playBtn = document.getElementById('play-btn');
+const hintEl = document.getElementById('hint');
+
+function setPlaying(on) {
+  if (!ctx) return;
+  state.playing = on;
+  playBtn.textContent = on ? '❚❚' : '▶';
+  playBtn.classList.toggle('playing', on);
+  if (on) {
+    ctx.resume();
+    retime();
+    if (!schedTimer) schedTimer = setInterval(schedulerTick, 80);
+  } else {
+    ctx.suspend();
+  }
+}
+
+document.getElementById('begin-btn').addEventListener('click', () => {
+  buildAudio();
+  newProgression();
+  initRingTiming(ctx.currentTime + 0.3);
+  rings.forEach(r => r._lastPeriod = r.def.bars * secPerBar());
+  harmony._lastDur = harmony.chordBars * secPerBar();
+  state.started = true;
+  document.getElementById('veil').classList.add('gone');
+  setPlaying(true);
+  setTimeout(() => hintEl.style.opacity = 0, 9000);
+});
+
+playBtn.addEventListener('click', () => setPlaying(!state.playing));
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && state.started) {
+    e.preventDefault();
+    setPlaying(!state.playing);
+  }
+});
+
+const $ = id => document.getElementById(id);
+$('bpm').addEventListener('input', e => {
+  state.bpm = +e.target.value;
+  $('bpm-val').textContent = `♩ = ${state.bpm}`;
+  retime();
+});
+$('density').addEventListener('input', e => {
+  state.density = +e.target.value / 100;
+  $('density-val').textContent = `${e.target.value}%`;
+});
+$('space').addEventListener('input', e => {
+  state.space = +e.target.value / 100;
+  $('space-val').textContent = `${e.target.value}%`;
+  if (verbReturn) verbReturn.gain.setTargetAtTime(state.space * 1.1, ctx.currentTime, 0.2);
+});
+$('scale').addEventListener('change', e => {
+  state.scaleName = e.target.value;
+  newProgression();
+});
+$('root').addEventListener('change', e => {
+  state.rootIdx = +e.target.value;
+});
+$('recast-btn').addEventListener('click', () => {
+  newProgression();
+  placeMarkers();
+  rings.forEach(r => r.step = 0);
+});
+
+animate();
+</script>
+</body>
+</html>
